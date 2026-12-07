@@ -1,0 +1,93 @@
+<!DOCTYPE html><html lang="pt-BR"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SD | Monitoramento de CPU e RAM</title><style>*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;font:16px/1.65 system-ui,sans-serif;color:#183047;background:#f0f5fa}header{background:#12385e;color:white;padding:48px max(5%,calc((100% - 1050px)/2));}header h1{line-height:1.15;font-size:clamp(28px,5vw,44px);margin:12px 0}main{max-width:1050px;margin:auto;padding:24px}nav,section{background:white;border:1px solid #dce5ef;border-radius:12px;padding:24px;margin-bottom:20px}nav{display:flex;flex-wrap:wrap;gap:10px}nav a{color:#174d80;background:#edf5fc;padding:6px 12px;border-radius:6px;text-decoration:none}h2{color:#174d80;line-height:1.3}pre{position:relative;background:#132438;color:#e4efff;padding:45px 18px 18px;border-radius:8px;overflow:auto;font-size:14px;line-height:1.5}button{position:absolute;top:8px;right:8px;background:#dceaff;color:#17365a;border:0;padding:6px 12px;border-radius:5px;cursor:pointer}.host,.nodes div{background:#eaf3ff;border:1px solid #b6cce4;padding:15px;text-align:center;border-radius:8px}.nodes{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px;margin-top:15px}table{width:100%;border-collapse:collapse}td,th{padding:10px;border:1px solid #dce5ef;text-align:left}th{background:#eaf3ff}footer{text-align:center;padding:24px;color:#52677b}li{margin:8px 0}.htop-demo{background:#101820;color:#e2e8f0;padding:18px;border-radius:8px;font:14px/1.7 monospace;margin:15px 0}.meter{display:grid;grid-template-columns:55px minmax(40px,1fr) 125px;gap:8px;align-items:center}.track{height:12px;background:#344155;border-radius:3px;overflow:hidden}.track i{display:block;height:100%}.htopkeys{color:#93c5fd;margin-top:12px;font-size:12px}</style></head><body><header><small>IF BAIANO · SISTEMAS DISTRIBUÍDOS · AULA PRÁTICA</small><h1>Monitoramento de CPU e memória com Java</h1><p>Ubuntu 14.04 · Quatro máquinas virtuais · SSH e SCP</p></header><main><nav aria-label="Sumário"><a href="#s1">1. Ambiente</a><a href="#s2">2. Repositórios</a><a href="#s3">3. Java e SSH</a><a href="#s4">4. Rede</a><a href="#s5">5. Monitor Java</a><a href="#s6">6. Transferência</a><a href="#s7">7. Carga CPU</a><a href="#s8">8. Carga RAM</a><a href="#s9">9. Linux</a><a href="#s10">10. Experimento</a></nav><section id="s1"><h2>1. Ambiente e objetivos</h2><p>Quatro máquinas virtuais Ubuntu 14.04 (OSBoxes) em uma máquina física. Monitorar CPU, RAM e JVM, transferir código via SSH/SCP e comparar cargas entre nós.</p><div class="host">Máquina física — VirtualBox / VMware</div><div class="nodes"><div>MV 1<br>servidor01<br>192.168.1.101</div><div>MV 2<br>servidor02<br>192.168.1.102</div><div>MV 3<br>servidor03<br>192.168.1.103</div><div>MV 4<br>servidor04<br>192.168.1.104</div></div><p>IPs ilustrativos; substitua pelos reais. Use rede Host-Only para comunicação e NAT temporário para instalação. Ubuntu 14.04 é legado: mantenha isolado.</p></section><section id="s2"><h2>2. Preparar os repositórios</h2><p>Em cada MV, se os repositórios originais falharem:</p><pre><button onclick="copiar(this)">Copiar</button><code>sudo cp /etc/apt/sources.list /etc/apt/sources.list.bak
+sudo nano /etc/apt/sources.list</code></pre><pre><button onclick="copiar(this)">Copiar</button><code>deb http://old-releases.ubuntu.com/ubuntu/ trusty main restricted universe multiverse
+deb http://old-releases.ubuntu.com/ubuntu/ trusty-updates main restricted universe multiverse
+deb http://old-releases.ubuntu.com/ubuntu/ trusty-security main restricted universe multiverse</code></pre><pre><button onclick="copiar(this)">Copiar</button><code>sudo apt-get update</code></pre></section><section id="s3"><h2>3. Instalar Java e SSH</h2><pre><button onclick="copiar(this)">Copiar</button><code>sudo apt-get install -y openjdk-7-jdk openssh-server
+java -version
+javac -version
+sudo service ssh start
+sudo service ssh status</code></pre></section><section id="s4"><h2>4. Identificar e testar os nós</h2><pre><button onclick="copiar(this)">Copiar</button><code>whoami
+hostname
+ifconfig</code></pre><p>Na máquina física, teste a comunicação. Confirme o usuário osboxes antes de executar.</p><pre><button onclick="copiar(this)">Copiar</button><code>ping -c 4 192.168.1.101
+ssh osboxes@192.168.1.101</code></pre><p>Repita para os quatro IPs. Para alterar o hostname permanentemente, edite /etc/hostname e /etc/hosts em cada MV.</p></section><section id="s5"><h2>5. Criar Monitor.java</h2><p>Na máquina física:</p><pre><button onclick="copiar(this)">Copiar</button><code>mkdir -p ~/sistemas-distribuidos
+cd ~/sistemas-distribuidos
+nano Monitor.java</code></pre><pre><button onclick="copiar(this)">Copiar</button><code>import java.lang.management.ManagementFactory;
+import java.net.InetAddress;
+import com.sun.management.OperatingSystemMXBean;
+
+public class Monitor {
+    public static void main(String[] args) throws Exception {
+        OperatingSystemMXBean os = (OperatingSystemMXBean)
+            ManagementFactory.getOperatingSystemMXBean();
+        Runtime rt = Runtime.getRuntime();
+        String host = InetAddress.getLocalHost().getHostName();
+        while (true) {
+            double cpu = os.getSystemCpuLoad() * 100;
+            long total = os.getTotalPhysicalMemorySize();
+            long livre = os.getFreePhysicalMemorySize();
+            long usada = total - livre;
+            System.out.println(&quot;========================&quot;);
+            System.out.println(&quot;Servidor: &quot; + host);
+            System.out.println(&quot;Processadores: &quot; + os.getAvailableProcessors());
+            if (cpu &gt;= 0)
+                System.out.printf(&quot;CPU: %.2f%%\n&quot;, cpu);
+            else
+                System.out.println(&quot;CPU: indisponivel&quot;);
+            System.out.println(&quot;RAM total: &quot; + total/1048576 + &quot; MiB&quot;);
+            System.out.println(&quot;RAM livre: &quot; + livre/1048576 + &quot; MiB&quot;);
+            System.out.println(&quot;RAM usada: &quot; + usada/1048576 + &quot; MiB&quot;);
+            System.out.printf(&quot;Uso RAM: %.2f%%\n&quot;, 100.0*usada/total);
+            System.out.println(&quot;Heap JVM: &quot; + (rt.totalMemory()-rt.freeMemory())/1048576 + &quot; MiB&quot;);
+            Thread.sleep(2000);
+        }
+    }
+}</code></pre><p>CPU: carga global da MV. RAM usada = total − livre (inclui cache). Heap JVM: memória usada pelo heap do processo Monitor, não de outros programas. MiB = 1024 × 1024 bytes.</p></section><section id="s6"><h2>6. Transferir, compilar e executar</h2><p>Na máquina física:</p><pre><button onclick="copiar(this)">Copiar</button><code>for ip in 101 102 103 104; do
+    scp Monitor.java osboxes@192.168.1.$ip:/home/osboxes/
+done</code></pre><p>Em cada MV:</p><pre><button onclick="copiar(this)">Copiar</button><code>cd /home/osboxes
+javac Monitor.java
+java Monitor</code></pre><p>Interrompa com Ctrl+C. Se o SCP moderno falhar por incompatibilidade com o servidor antigo, teste scp -O em uma rede isolada.</p></section><section id="s7"><h2>7. Simular carga de CPU</h2><p>Crie CargaCPU.java na máquina física. Uma thread por processador lógico, durante 60 segundos.</p><pre><button onclick="copiar(this)">Copiar</button><code>public class CargaCPU {
+    public static void main(String[] args) throws Exception {
+        int n = Runtime.getRuntime().availableProcessors();
+        final long fim = System.nanoTime() + 60000000000L;
+        Thread[] threads = new Thread[n];
+        for (int i = 0; i &lt; n; i++) {
+            threads[i] = new Thread(new Runnable() {
+                public void run() {
+                    double resultado = 0;
+                    while (System.nanoTime() &lt; fim) {
+                        for (int j = 1; j &lt; 100000; j++)
+                            resultado += Math.sqrt(j);
+                    }
+                    System.out.println(resultado);
+                }
+            });
+            threads[i].start();
+        }
+        for (Thread t : threads) t.join();
+        System.out.println(&quot;Carga finalizada&quot;);
+    }
+}</code></pre><pre><button onclick="copiar(this)">Copiar</button><code>scp CargaCPU.java osboxes@192.168.1.101:/home/osboxes/
+scp CargaCPU.java osboxes@192.168.1.103:/home/osboxes/</code></pre><p>Em outro terminal da MV, mantendo Monitor em execução:</p><pre><button onclick="copiar(this)">Copiar</button><code>javac CargaCPU.java
+java CargaCPU</code></pre></section><section id="s8"><h2>8. Simular consumo de RAM</h2><p>Crie CargaMemoria.java. O programa aloca até 200 MiB. Verifique antes se há memória suficiente na MV.</p><pre><button onclick="copiar(this)">Copiar</button><code>import java.util.ArrayList;
+public class CargaMemoria {
+    public static void main(String[] args) throws Exception {
+        ArrayList&lt;byte[]&gt; blocos = new ArrayList&lt;byte[]&gt;();
+        for (int i = 0; i &lt; 20; i++) {
+            byte[] bloco = new byte[10 * 1024 * 1024];
+            for (int j = 0; j &lt; bloco.length; j += 4096)
+                bloco[j] = 1;
+            blocos.add(bloco);
+            System.out.println(&quot;Alocado: &quot; + (i+1)*10 + &quot; MiB&quot;);
+            Thread.sleep(2000);
+        }
+        Thread.sleep(30000);
+        blocos.clear();
+        System.out.println(&quot;Fim da carga&quot;);
+    }
+}</code></pre><pre><button onclick="copiar(this)">Copiar</button><code>scp CargaMemoria.java osboxes@192.168.1.102:/home/osboxes/
+scp CargaMemoria.java osboxes@192.168.1.103:/home/osboxes/</code></pre><p>Nas MVs 02 e 03:</p><pre><button onclick="copiar(this)">Copiar</button><code>javac CargaMemoria.java
+java -Xmx256m CargaMemoria</code></pre></section><section id="s9"><h2>9. Monitoramento pelo Linux</h2><pre><button onclick="copiar(this)">Copiar</button><code>top
+free -m
+cat /proc/cpuinfo
+cat /proc/meminfo
+vmstat 2</code></pre><h3>9.1. Instalar e abrir o htop nas quatro MVs</h3><pre><button onclick="copiar(this)">Copiar</button><code>sudo apt-get install -y htop
+htop</code></pre><p>O htop atualiza as informações em tempo real. As barras numeradas representam os processadores lógicos; Mem representa a RAM e Swp a memória swap. Pressione F10 ou q para sair.</p><h3>9.2. Visualizar CPU e memória antes da carga</h3><div class="htop-demo" role="img" aria-label="Exemplo ilustrativo: CPU 5%, RAM 400 MiB"><div>htop — exemplo ilustrativo</div><div class="meter"><span>CPU 1</span><div class="track"><i style="width:5%;background:#4ade80"></i></div><span>5%</span></div><div class="meter"><span>CPU 2</span><div class="track"><i style="width:5%;background:#4ade80"></i></div><span>5%</span></div><div class="meter"><span>Mem</span><div class="track"><i style="width:19.53125%;background:#60a5fa"></i></div><span>400/2048 MiB</span></div><div class="meter"><span>Swp</span><div class="track"><i style="width:0%;background:#f87171"></i></div><span>0/512 MiB</span></div><div class="htopkeys">F3 Search · F5 Tree · F6 SortBy · F10 Quit</div></div><p>Exemplo de uma MV com dois processadores lógicos e 2 GiB de RAM. Os valores são simulados, não medições reais.</p><h3>9.3. Visualizar a carga de CPU</h3><p>Abra dois terminais na mesma MV. No terminal 1:</p><pre><button onclick="copiar(this)">Copiar</button><code>htop</code></pre><p>No terminal 2, na pasta dos programas:</p><pre><button onclick="copiar(this)">Copiar</button><code>java CargaCPU</code></pre><div class="htop-demo" role="img" aria-label="Exemplo ilustrativo: CPU 98%, RAM 420 MiB"><div>htop — exemplo ilustrativo</div><div class="meter"><span>CPU 1</span><div class="track"><i style="width:98%;background:#4ade80"></i></div><span>98%</span></div><div class="meter"><span>CPU 2</span><div class="track"><i style="width:98%;background:#4ade80"></i></div><span>98%</span></div><div class="meter"><span>Mem</span><div class="track"><i style="width:20.5078125%;background:#60a5fa"></i></div><span>420/2048 MiB</span></div><div class="meter"><span>Swp</span><div class="track"><i style="width:0%;background:#f87171"></i></div><span>0/512 MiB</span></div><div class="htopkeys">F3 Search · F5 Tree · F6 SortBy · F10 Quit</div></div><p>Observe as barras dos processadores durante os 60 segundos. Pressione F6 e selecione PERCENT_CPU (ou CPU%) para ordenar os processos. Localize o processo java. Em uma MV com dois processadores lógicos, um processo multithread pode apresentar CPU% próximo de 200%, embora cada barra individual tenha limite de 100%.</p><h3>9.4. Visualizar o consumo de memória RAM</h3><p>Mantenha o htop aberto no terminal 1. No terminal 2:</p><pre><button onclick="copiar(this)">Copiar</button><code>java -Xmx256m CargaMemoria</code></pre><div class="htop-demo" role="img" aria-label="Exemplo ilustrativo: CPU 8%, RAM 600 MiB"><div>htop — exemplo ilustrativo</div><div class="meter"><span>CPU 1</span><div class="track"><i style="width:8%;background:#4ade80"></i></div><span>8%</span></div><div class="meter"><span>CPU 2</span><div class="track"><i style="width:8%;background:#4ade80"></i></div><span>8%</span></div><div class="meter"><span>Mem</span><div class="track"><i style="width:29.296875%;background:#60a5fa"></i></div><span>600/2048 MiB</span></div><div class="meter"><span>Swp</span><div class="track"><i style="width:0%;background:#f87171"></i></div><span>0/512 MiB</span></div><div class="htopkeys">F3 Search · F5 Tree · F6 SortBy · F10 Quit</div></div><p>Observe o crescimento da barra Mem a cada alocação de 10 MiB. Pressione F6 e selecione PERCENT_MEM (ou MEM%) para ordenar os processos. Observe também RES, a memória residente do processo Java. VIRT não representa a RAM efetivamente ocupada. Após o encerramento, acompanhe a redução do consumo. Os valores podem variar devido ao cache e à JVM.</p><h3>9.5. Comparar os resultados</h3><p>Compare o htop com Monitor.java antes, durante e depois das cargas. As métricas de memória podem diferir porque o htop distingue cache e buffers, enquanto o programa Java calcula total menos memória livre.</p></section><section id="s10"><h2>10. Experimento distribuído</h2><p>Execute Monitor e htop em terminais separados nas quatro MVs e distribua as cargas:</p><table><tr><th>Nó</th><th>CPU</th><th>RAM</th></tr><tr><td>MV 01</td><td>Sim</td><td>Não</td></tr><tr><td>MV 02</td><td>Não</td><td>Sim</td></tr><tr><td>MV 03</td><td>Sim</td><td>Sim</td></tr><tr><td>MV 04</td><td>Não</td><td>Não</td></tr></table><p>Na MV 03, execute as cargas em terminais separados. Registre CPU e RAM antes, durante e depois. Compare os nós e identifique qual receberia uma nova tarefa.</p></section></main><footer>Material didático | Sistemas Distribuídos</footer><script>async function copiar(b){try{await navigator.clipboard.writeText(b.nextElementSibling.textContent);b.textContent='Copiado!';setTimeout(()=>b.textContent='Copiar',1500)}catch(e){b.textContent='Selecione o código'}} </script></body></html>
